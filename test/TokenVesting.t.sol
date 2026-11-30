@@ -11,7 +11,7 @@ contract TokenVestingTest is Test {
     TokenVesting vesting;
     address OWNER = makeAddr("owner");
     address EMPLOYEE = makeAddr("employee");
-    uint256 constant TOTAL = 100 * 10**8;
+    uint256 constant TOTAL = 100 * 10 ** 8;
 
     function setUp() public {
         token = new MockERC20("WBITCOIN", "BTC", 8);
@@ -73,7 +73,7 @@ contract TokenVestingTest is Test {
         vm.expectRevert(abi.encodeWithSelector(TokenVesting.TokenVesting__NothingToClaim.selector, EMPLOYEE));
         vm.prank(EMPLOYEE);
         vesting.claim();
-        vm. prank(OWNER);
+        vm.prank(OWNER);
         vesting.reclaimExpired(EMPLOYEE);
         assertEq(token.balanceOf(address(OWNER)), TOTAL / 4);
     }
@@ -95,7 +95,7 @@ contract TokenVestingTest is Test {
         vm.warp(block.timestamp + 365 days);
         vm.prank(OWNER);
         vesting.revoke(EMPLOYEE);
-        assertEq(token.balanceOf(address(OWNER)), TOTAL * 3 / 4);   
+        assertEq(token.balanceOf(address(OWNER)), TOTAL * 3 / 4);
         vm.startPrank(EMPLOYEE);
         vesting.claim();
         vesting.withdraw();
@@ -111,12 +111,10 @@ contract TokenVestingTest is Test {
         vesting.claim();
         vm.prank(OWNER);
         vesting.revoke(EMPLOYEE);
-        assertEq(token.balanceOf(address(OWNER)), TOTAL * 3 /4);
+        assertEq(token.balanceOf(address(OWNER)), TOTAL * 3 / 4);
         vm.prank(EMPLOYEE);
         vesting.withdraw();
         assertEq(token.balanceOf(address(EMPLOYEE)), TOTAL / 4);
     }
 }
-
-
 
