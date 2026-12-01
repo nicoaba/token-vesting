@@ -5,12 +5,14 @@ import {TokenVesting} from "../src/TokenVesting.sol";
 import {DeployTokenVesting} from "../script/DeployTokenVesting.s.sol";
 import {MockERC20} from "test/mocks/MockERC20.sol";
 import {Test} from "forge-std/Test.sol";
+import {Ownable} from "@openzeppelin/contracts/access/Ownable.sol";
 
 contract TokenVestingTest is Test {
     MockERC20 token;
     TokenVesting vesting;
     address OWNER = makeAddr("owner");
     address EMPLOYEE = makeAddr("employee");
+    address NEW_OWNER = makeAddr("newOwner");
     uint256 constant TOTAL = 100 * 10 ** 8;
 
     function setUp() public {
@@ -115,6 +117,84 @@ contract TokenVestingTest is Test {
         vm.prank(EMPLOYEE);
         vesting.withdraw();
         assertEq(token.balanceOf(address(EMPLOYEE)), TOTAL / 4);
+    }
+
+    function test_CreateVestingRevertsIfNotOwner() public {
+        vm.expectRevert(abi.encodeWithSelector(Ownable.OwnableUnauthorizedAccount.selector, EMPLOYEE));
+        vm.prank(EMPLOYEE);
+        vesting.createVesting(EMPLOYEE, TOTAL, uint64(block.timestamp));
+    }
+
+    function test_CreateVestingRevertsIfAmountIsZero() public {
+        vm.expectRevert(TokenVesting.TokenVesting__InvalidAmount.selector);
+        vm.prank(OWNER);
+        vesting.createVesting(EMPLOYEE, 0, uint64(block.timestamp));
+    }
+
+    function test_CreateVestingRevertsIfVestingAlreadyExists() public {
+        vm.startPrank(OWNER);
+        vesting.createVesting(EMPLOYEE, TOTAL, uint64(block.timestamp));
+        vm.expectRevert(abi.encodeWithSelector(TokenVesting.TokenVesting__VestingAlreadyExists.selector, EMPLOYEE));
+        vesting.createVesting(EMPLOYEE, TOTAL, uint64(block.timestamp));
+        vm.stopPrank();
+    }
+
+    function test_CreateVestingRevertsIfAmountNotMultiipleOfFour() public {
+        vm.expectRevert(
+            abi.encodeWithSelector(TokenVesting.TokenVesting__AmountNotMultipleOfTrancheCount.selector, TOTAL + 1)
+        );
+        vm.prank(OWNER);
+        vesting.createVesting(EMPLOYEE, TOTAL + 1, uint64(block.timestamp));
+    }
+
+    function test_RenounceOwnershipRevets() public {
+        vm.prank(OWNER);
+        vm.expectRevert(abi.encodeWithSelector(TokenVesting.TokenVesting__RenounceOwnershipDisabled.selector));
+        vesting.renounceOwnership();
+    }
+
+    function test_TransferOwnershipTwoSteps() public {
+        vm.prank(OWNER);
+        vesting.transferOwnership(NEW_OWNER);
+        assertEq(vesting.owner(), OWNER);
+        vm.prank(NEW_OWNER);
+        vesting.acceptOwnership();
+        assertEq(vesting.owner(), NEW_OWNER);
+    }
+
+    function test_ClaimWindowBoundaries() public {
+        uint256 start = block.timestamp;
+        vm.prank(OWNER);
+        vesting.createVesting(EMPLOYEE, TOTAL, uint64(start));
+        vm.warp(start + 365 days - 1);
+        vesting.claimableAmount(EMPLOYEE);
+        assertEq(vesting.claimableAmount(EMPLOYEE), 0);
+        vm.warp(start + 365 days);
+        vesting.claimableAmount(EMPLOYEE);
+        assertEq(vesting.claimableAmount(EMPLOYEE), TOTAL / 4);
+        vm.warp(start + 365 days + 120 days - 1);
+        assertEq(vesting.claimableAmount(EMPLOYEE), TOTAL / 4);
+        vm.warp(start + 365 days + 120 days);
+        assertEq(vesting.claimableAmount(EMPLOYEE), 0);
+    }
+
+    function testFuzz_FullScheduleWithdrawsExactTotal(uint256 amount) public {
+        amount = bound(amount, 1, 1_000_000) * 4;
+        uint256 start = block.timestamp;
+
+        token.mint(OWNER, amount);
+        vm.prank(OWNER);
+        token.approve(address(vesting), amount);
+        vm.prank(OWNER);
+        vesting.createVesting(EMPLOYEE, amount, uint64(start));
+        for (uint256 i = 1; i <= 4; i++) {
+            vm.warp(start + i * 365 days);
+            vm.startPrank(EMPLOYEE);
+            vesting.claim();
+            vesting.withdraw();
+            vm.stopPrank();
+        }
+        assertEq(token.balanceOf(address(EMPLOYEE)), amount);
     }
 }
 
